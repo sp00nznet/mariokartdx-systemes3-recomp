@@ -956,6 +956,19 @@ static int mk_readable(uint32_t va, uint32_t len)
  * Printed once, with every link, so the answer is read rather than deduced.
  * ES3_TRACE_STEER.
  */
+/*
+ * The two things this game has learned to turn on and off, as live flags
+ * rather than getenv() calls.
+ *
+ * They appear as checkboxes under Debug in the host window and can be
+ * flipped mid-race, which is the point: both of them were discovered by
+ * flipping them and watching what changed, and doing that used to need a
+ * rebuild and a fresh boot. The environment variables still set the initial
+ * value, so every script and note that used them still works.
+ */
+int g_mk_pedals    = 1;   /* the triggers drive the accelerator and brake */
+int g_mk_pad_wheel = 1;   /* steer from the pad, not the cabinet's counter */
+
 /* What [[0x00959B38]+0x20] held before the steering read cleared it. */
 static uint8_t g_wheel_src_was;
 
@@ -1025,7 +1038,7 @@ static int mk_steer_consumer(CPU *c)
      * ES3_WHEEL_FROM_BOARD leaves the game to the counter, which is what a
      * real cabinet with a drive board wants.
      */
-    if (!getenv("ES3_WHEEL_FROM_BOARD")) {
+    if (g_mk_pad_wheel) {
         uint32_t sy = rd32(0x00959B38u);
         if (sy && rd8(sy + 0x20u) != 0) {
             static int said;
@@ -1111,7 +1124,7 @@ static int mk_steer_consumer(CPU *c)
      *
      * ES3_NO_PEDALS leaves the word alone.
      */
-    if (!getenv("ES3_NO_PEDALS")) {
+    if (g_mk_pedals) {
         uint32_t sing = rd32(0x00959B54u);
         uint32_t mgr  = sing ? rd32(sing + 4u) : 0u;
         if (mgr) {
@@ -1776,7 +1789,7 @@ static void mk_hook_pedals(uint32_t rec)
     void **vt;
     unsigned i;
 
-    if (!iface || g_real_gds || getenv("ES3_NO_PEDALS")) return;
+    if (!iface || g_real_gds || !g_mk_pedals) return;
     vt = (void **)*iface;
     if (!vt) return;
     (void)i;
@@ -2511,6 +2524,13 @@ int main(int argc, char **argv)
     es3_bind_guest(0x00740090u, mk_dinput_note);
     es3_bind_guest(0x0073FF60u, mk_pad_is_the_wheel);
     es3_bind_guest(0x0073FF90u, mk_wheel_mode);
+    /* The environment still chooses what these start as; the Debug menu
+     * changes them while it runs. */
+    if (getenv("ES3_NO_PEDALS"))        g_mk_pedals = 0;
+    if (getenv("ES3_WHEEL_FROM_BOARD")) g_mk_pad_wheel = 0;
+    es3_ui_toggle("Pedals from the &triggers", &g_mk_pedals);
+    es3_ui_toggle("Steer from the &pad, not the cabinet", &g_mk_pad_wheel);
+
     es3_bind_guest(0x0063D000u, mk_steer_consumer);
     es3_bind_guest(0x0073FF80u, mk_axis_enum);
     es3_bind_guest(0x00740590u, mk_input_trace);
